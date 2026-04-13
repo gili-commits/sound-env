@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>זיהוי סביבה</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #1a1a1a; min-height: 100vh; }
+
+  .container { max-width: 480px; margin: 0 auto; padding: 2rem 1.25rem; }
+
+  h1 { font-size: 18px; font-weight: 500; margin-bottom: 2rem; color: #444; }
+
+  /* כפתור הקלטה */
+  .record-wrap { display: flex; flex-direction: column; align-items: center; gap: 1rem; margin-bottom: 2rem; }
+
+  #rec-btn {
+    width: 100px; height: 100px; border-radius: 50%;
+    border: 2px solid #ccc; background: #fff;
+    font-size: 36px; cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #rec-btn:hover { box-shadow: 0 0 0 6px #e0dfd8; }
+  #rec-btn.recording { border-color: #c0392b; box-shadow: 0 0 0 8px #fce4e4; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 8px #fce4e4; } 50% { box-shadow: 0 0 0 14px #fce4e4; } }
+
+  #rec-label { font-size: 13px; color: #888; }
+
+  /* תוצאה */
+  .card { background: #fff; border-radius: 12px; border: 0.5px solid #ddd; padding: 1.25rem; margin-bottom: 1rem; }
+  .card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #aaa; margin-bottom: 8px; }
+  .card-body { font-size: 14px; line-height: 1.7; color: #333; }
+  .card-body.mono { font-family: monospace; font-size: 13px; color: #666; background: #f9f8f5; padding: 8px; border-radius: 6px; }
+
+  /* פידבק */
+  .feedback-row { display: flex; gap: 8px; margin-top: 8px; }
+  input[type=text] {
+    flex: 1; padding: 8px 12px; border: 0.5px solid #ddd; border-radius: 8px;
+    font-size: 14px; font-family: inherit; background: #fff; color: #1a1a1a;
+    outline: none;
+  }
+  input[type=text]:focus { border-color: #888; }
+  button.save-btn {
+    padding: 8px 16px; border-radius: 8px; border: 0.5px solid #ddd;
+    background: #1a1a1a; color: #fff; font-size: 14px; cursor: pointer;
+  }
+  button.save-btn:hover { background: #333; }
+  button.save-btn:disabled { background: #ccc; cursor: default; }
+
+  .saved-msg { font-size: 12px; color: #1D9E75; margin-top: 6px; }
+
+  /* היסטוריה */
+  .history-toggle { font-size: 13px; color: #888; cursor: pointer; text-decoration: underline; margin-bottom: 1rem; display: block; }
+  .history-item { border-bottom: 0.5px solid #eee; padding: 10px 0; font-size: 13px; }
+  .history-item:last-child { border-bottom: none; }
+  .history-label { font-size: 11px; color: #bbb; margin-bottom: 2px; }
+  .env-badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #f0efe9; color: #666; margin-top: 4px; }
+
+  .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid #ddd; border-top-color: #666; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #loading { display: none; align-items: center; gap: 10px; color: #888; font-size: 14px; margin-bottom: 1rem; }
+  #result-section { display: none; }
+  #history-section { display: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>זיהוי סביבה</h1>
+
+  <div class="record-wrap">
+    <button id="rec-btn" title="לחץ להקלטה">🎙️</button>
+    <span id="rec-label">לחץ להתחיל הקלטה</span>
+    <label id="upload-fallback" style="display:none; font-size:13px; color:#888; cursor:pointer; text-decoration:underline;">
+      או העלה קובץ אודיו
+      <input type="file" accept="audio/*" capture="microphone" id="file-input" style="display:none;" />
+    </label>
+  </div>
+
+  <div id="loading"><div class="spinner"></div> <span id="loading-msg">מעבד...</span></div>
+
+  <div id="result-section">
+    <div class="card">
+      <div class="card-title">תמלול Whisper</div>
+      <div class="card-body mono" id="transcription"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">ניתוח Claude</div>
+      <div class="card-body" id="analysis"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">תגיד לי מה פספסתי</div>
+      <input type="text" id="feedback-input" placeholder='למשל: "זה היה הרצאה, לא שיחה"' />
+      <div class="feedback-row">
+        <input type="text" id="label-input" placeholder="שם הסביבה (אופציונלי)" style="max-width: 160px;" />
+        <button class="save-btn" id="save-btn" onclick="saveFeedback()">שמור זיכרון</button>
+      </div>
+      <div class="saved-msg" id="saved-msg" style="display:none;">✓ נשמר! Claude ישתפר בפעם הבאה.</div>
+    </div>
+  </div>
+
+  <span class="history-toggle" onclick="toggleHistory()">📋 היסטוריה</span>
+  <div id="history-section">
+    <div class="card">
+      <div id="history-list"><div style="color:#bbb; font-size:13px;">טוען...</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let mediaRecorder, audioChunks = [], isRecording = false, currentRecordId = null;
+let recMime = 'audio/webm', recExt = 'webm';
+const btn = document.getElementById('rec-btn');
+const label = document.getElementById('rec-label');
+
+// זיהוי פורמט נתמך — iOS לא תומך ב-webm
+if (typeof MediaRecorder !== 'undefined') {
+  if (MediaRecorder.isTypeSupported('audio/webm')) { recMime = 'audio/webm'; recExt = 'webm'; }
+  else if (MediaRecorder.isTypeSupported('audio/mp4')) { recMime = 'audio/mp4'; recExt = 'm4a'; }
+  else if (MediaRecorder.isTypeSupported('audio/ogg')) { recMime = 'audio/ogg'; recExt = 'ogg'; }
+}
+
+// הצג fallback מיד אם אין תמיכה בהקלטה
+if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+  document.getElementById('upload-fallback').style.display = 'block';
+}
+
+btn.addEventListener('click', () => isRecording ? stopRecording() : startRecording());
+
+async function startRecording() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      label.textContent = 'הקלטה ישירה לא זמינה — העלה קובץ';
+      document.getElementById('upload-fallback').style.display = 'block';
+      return;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+    mediaRecorder = new MediaRecorder(stream, { mimeType: recMime });
+    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+    mediaRecorder.onstop = sendAudio;
+    mediaRecorder.start();
+    isRecording = true;
+    btn.classList.add('recording');
+    btn.textContent = '⏹️';
+    label.textContent = 'מקליט... לחץ לעצור';
+  } catch (err) {
+    label.textContent = 'שגיאה: ' + err.message;
+  }
+}
+
+function stopRecording() {
+  mediaRecorder.stop();
+  mediaRecorder.stream.getTracks().forEach(t => t.stop());
+  isRecording = false;
+  btn.classList.remove('recording');
+  btn.textContent = '🎙️';
+  label.textContent = 'שולח...';
+}
+
+async function uploadFile(file) {
+  const form = new FormData();
+  form.append('audio', file, file.name);
+  await submitAudio(form);
+}
+
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) uploadFile(e.target.files[0]);
+});
+
+async function sendAudio() {
+  const blob = new Blob(audioChunks, { type: recMime });
+  const form = new FormData();
+  form.append('audio', blob, 'recording.' + recExt);
+  await submitAudio(form);
+}
+
+async function submitAudio(form) {
+  document.getElementById('result-section').style.display = 'none';
+  document.getElementById('loading').style.display = 'flex';
+  document.getElementById('loading-msg').textContent = 'מתמלל עם Whisper...';
+  document.getElementById('saved-msg').style.display = 'none';
+
+  try {
+    setTimeout(() => { document.getElementById('loading-msg').textContent = 'מנתח עם Claude...'; }, 3000);
+    const res = await fetch('/analyze', { method: 'POST', body: form });
+    const data = await res.json();
+
+    if (data.error) throw new Error(data.error);
+
+    currentRecordId = data.recordId;
+    document.getElementById('transcription').textContent = data.transcription || '(ללא דיבור מזוהה)';
+    document.getElementById('analysis').textContent = data.analysis;
+    document.getElementById('feedback-input').value = '';
+    document.getElementById('label-input').value = '';
+    document.getElementById('save-btn').disabled = false;
+
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('result-section').style.display = 'block';
+    label.textContent = 'לחץ להקלטה חדשה';
+  } catch (err) {
+    document.getElementById('loading').style.display = 'none';
+    label.textContent = 'שגיאה: ' + err.message;
+  }
+}
+
+async function saveFeedback() {
+  const feedback = document.getElementById('feedback-input').value.trim();
+  const envLabel = document.getElementById('label-input').value.trim();
+  if (!feedback && !envLabel) return;
+
+  document.getElementById('save-btn').disabled = true;
+  await fetch('/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recordId: currentRecordId, user_feedback: feedback, environment_label: envLabel })
+  });
+
+  document.getElementById('saved-msg').style.display = 'block';
+}
+
+let historyVisible = false;
+async function toggleHistory() {
+  const sec = document.getElementById('history-section');
+  historyVisible = !historyVisible;
+  sec.style.display = historyVisible ? 'block' : 'none';
+  if (!historyVisible) return;
+
+  const res = await fetch('/history');
+  const items = await res.json();
+  document.getElementById('history-list').innerHTML = items.length
+    ? items.map(m => `
+        <div class="history-item">
+          <div class="history-label">${new Date(m.created_at).toLocaleString('he-IL')}</div>
+          <div>${m.analysis?.slice(0, 120)}...</div>
+          ${m.environment_label ? `<span class="env-badge">${m.environment_label}</span>` : ''}
+        </div>`).join('')
+    : '<div style="color:#bbb; font-size:13px;">אין עדיין הקלטות</div>';
+}
+</script>
+</body>
+</html>
