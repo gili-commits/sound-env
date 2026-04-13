@@ -1,4 +1,6 @@
 node_modules/
 .env
+try.env.txt
 uploads/
 memories.db
+.DS_Store
